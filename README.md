@@ -19,7 +19,10 @@ first time someone asks for it (about 30 seconds), then cached. A branch link sh
 branch points to now, so link to a commit if the comparison must not change.
 
 - Both sides scroll together on the same content; Shift + wheel scrolls one side alone.
-- `]` / `n` and `[` / `p` jump between changes; the URL follows, so it can be share## Preview your own Gray Paper change
+- `]` / `n` and `[` / `p` jump between changes; the URL follows, so it can be shared.
+- The Source panel shows the TeX lines behind the current change.
+
+## Preview your own Gray Paper change
 
 You can see how your change renders against `main` before you open the pull request.
 
@@ -39,8 +42,6 @@ Then open `http://localhost:5174/?left=main&right=my-fix`. Only committed work s
 build checks out the commit it builds in `workspace/graypaper`, so don't edit files there.
 
 After you open the pull request, reviewers see the same comparison at `https://gpdiff.dev/?pr=N`.
-
-pen, `https://gpdiff.dev/?pr=N` shows reviewers the same comparison.
 
 ## What counts as a change
 
