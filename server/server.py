@@ -4,7 +4,7 @@
   /archive/<file>     builds in the public archive layout: graypaper-<sha>.pdf,
                       graypaper-<sha>.synctex.json, tex-<sha>/... Local builds first,
                       then the public archive (cached on disk).
-  /api/version?ref=   resolve a ref (tag, branch, sha, pr/N, pr/N-base) to a commit and
+  /api/version?ref=   resolve a ref (tag, branch, sha, pr/N, pr/N-base, owner:ref) to a commit and
                       start building it if no archive has it. Poll until state is "ready".
   /api/refs           tags and open pull requests, for the ref pickers.
   /                   the built web app (../dist), when present.
@@ -61,18 +61,28 @@ def upstream_versions():
 
 
 def resolve(ref):
-    out = subprocess.run([BUILD, "--resolve", ref], capture_output=True, text=True, timeout=120)
-    if out.returncode != 0:
-        raise ValueError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else f"cannot resolve {ref}")
-    sha, label = out.stdout.strip().split(" ", 1)
-    return sha, label
+    """Pages poll every two seconds while a build runs; looking the ref up once a minute is enough
+    (each lookup fetches from GitHub and may call its API)."""
+
+    def run():
+        out = subprocess.run([BUILD, "--resolve", ref], capture_output=True, text=True, timeout=300)
+        if out.returncode != 0:
+            raise ValueError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else f"cannot resolve {ref}")
+        return tuple(out.stdout.strip().split(" ", 1))
+
+    return remember(f"resolve {ref}", 60, run)
 
 
 def has_local(sha):
     return (DIST / f"graypaper-{sha}.pdf").is_file() and (DIST / f"graypaper-{sha}.synctex.json").is_file()
 
 
+MAX_FORK_QUEUE = 3  # builds run one at a time; a fork's waits only behind this many
+
+
 def start_build(ref, sha):
+    if ":" in ref and sum(b["state"] == "building" for b in builds.values()) > MAX_FORK_QUEUE:
+        raise ValueError("busy building other versions; try again in a few minutes")
     builds[sha] = {"state": "building", "log": ""}
 
     def run():

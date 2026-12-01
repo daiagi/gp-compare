@@ -239,6 +239,14 @@ export function App() {
   );
 }
 
+/** A pasted GitHub link becomes a ref: .../alice/graypaper/tree/fix → alice:fix, .../gavofyork/graypaper/pull/590 → pr/590. */
+function refFromLink(value: string) {
+  const [, owner, kind, rest] = value.match(/github\.com\/([^/]+)\/[^/]+\/(tree|commit|pull)\/([^?#]+)/) ?? [];
+  if (!owner) return value;
+  if (kind === "pull") return `pr/${rest.split("/")[0]}`;
+  return owner === "gavofyork" ? rest : `${owner}:${rest}`;
+}
+
 function RefInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
     <label className="ref">
@@ -246,8 +254,8 @@ function RefInput({ label, value, onChange }: { label: string; value: string; on
       <input
         list="refs"
         value={value}
-        placeholder="v0.8.0, main, sha, pr/590, pr/590-base"
-        onChange={(e) => onChange(e.target.value.trim())}
+        placeholder="v0.8.0, main, sha, pr/590, pr/590-base, alice:branch"
+        onChange={(e) => onChange(refFromLink(e.target.value.trim()))}
         spellCheck={false}
       />
     </label>
@@ -257,10 +265,11 @@ function RefInput({ label, value, onChange }: { label: string; value: string; on
 function PaneHeader({ status, side }: { status: BuildStatus | null; side: Side }) {
   if (!status?.sha) return <div className={`pane-header pane-header-${side}`}>{status?.ref || "no version"}</div>;
   const pr = status.ref.match(/^pr\/(\d+)/)?.[1];
+  const fork = status.ref.match(/^([^:]+):/)?.[1];
   return (
     <div className={`pane-header pane-header-${side}`}>
       <span>{status.label}</span>
-      <a href={`https://github.com/gavofyork/graypaper/commit/${status.sha}`} target="_blank" rel="noreferrer">
+      <a href={`https://github.com/${fork ?? "gavofyork"}/graypaper/commit/${status.sha}`} target="_blank" rel="noreferrer">
         {status.sha.slice(0, 7)}
       </a>
       {pr && (

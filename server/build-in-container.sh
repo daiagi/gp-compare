@@ -5,8 +5,8 @@
 # With TEXT_FROM=<pdf> it only extracts that PDF's text (for versions built elsewhere).
 set -euo pipefail
 : "${VERSION:?}"
-# Each step writes its name to dist/.progress-$VERSION, which the server reports while building.
-step() { echo "$1" > "/workspace/dist/.progress-$VERSION"; }
+# Each step writes its name to /workspace/progress, which the server reports while building.
+step() { echo "$1" > /workspace/progress; }
 text() { /workspace/node_modules/.bin/tsx /app/server/extract-text.mts "$1" "/workspace/dist/graypaper-$VERSION.text.json"; }
 if [ -n "${TEXT_FROM:-}" ]; then text "$TEXT_FROM"; exit; fi
 cd /workspace/graypaper
@@ -43,4 +43,3 @@ step "5/5 text"
 text "dist/graypaper-$VERSION.pdf"
 rm -rf "dist/tex-$VERSION" && mkdir "dist/tex-$VERSION"
 (cd graypaper && find . -name '*.tex' -exec cp --parents {} "../dist/tex-$VERSION/" \;)
-rm -f dist/graypaper.* "dist/.progress-$VERSION"
