@@ -32,7 +32,12 @@ function pageTitle({ left, right }: Refs) {
   return what ? `${what} · GP compare` : "GP compare";
 }
 
-/** What a visitor did with one comparison. Sent each time the tab is hidden (the last one counts)
+// Opening the site once with ?me stops this browser reporting usage (the owner's own visits); ?me=off undoes it.
+const me = new URLSearchParams(window.location.search).get("me");
+if (me === "off") localStorage.removeItem("gp-compare-me");
+else if (me !== null) localStorage.setItem("gp-compare-me", "1");
+
+/** What a visitor did with one comparison, with nothing that identifies them. Sent each time the tab is hidden (the last one counts)
  * and when they compare something else; the server appends them to events.jsonl. */
 interface Usage {
   visit: string;
@@ -40,6 +45,7 @@ interface Usage {
   left: string;
   right: string;
   opened: "link" | "form" | "swap" | "back";
+  from: string;
   atChange: number;
   changes: number;
   seen: number[];
@@ -50,11 +56,12 @@ interface Usage {
 
 function newUsage(visit: string, refs: Refs, opened: Usage["opened"]): Usage {
   const atChange = Number(new URLSearchParams(window.location.search).get("change")) || 0;
-  return { visit, start: Date.now(), ...refs, opened, atChange, changes: 0, seen: [], keys: 0, buttons: 0, toggled: [] };
+  const from = opened === "link" && document.referrer ? new URL(document.referrer).host : "";
+  return { visit, start: Date.now(), ...refs, opened, from, atChange, changes: 0, seen: [], keys: 0, buttons: 0, toggled: [] };
 }
 
 function sendUsage(usage: Usage) {
-  if (!usage.left && !usage.right) return;
+  if ((!usage.left && !usage.right) || localStorage.getItem("gp-compare-me")) return;
   const seconds = Math.round((Date.now() - usage.start) / 1000);
   navigator.sendBeacon("/api/event", JSON.stringify({ ...usage, seconds }));
 }

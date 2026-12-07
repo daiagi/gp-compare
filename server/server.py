@@ -208,11 +208,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(400)
         if not isinstance(event, dict):
             return self.send_error(400)
-        # Caddy puts the visitor's address first; without Caddy the client is the visitor.
-        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
-        agent = self.headers.get("User-Agent", "")
+        # Anonymous on purpose: no address, no browser, nothing that links one visit to another.
         with open(EVENTS, "a") as f:
-            f.write(json.dumps({**event, "time": int(time.time()), "ip": ip, "agent": agent}) + "\n")
+            f.write(json.dumps({**event, "time": int(time.time())}) + "\n")
         self.send_response(204)
         self.end_headers()
 
