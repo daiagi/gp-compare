@@ -32,6 +32,33 @@ function pageTitle({ left, right }: Refs) {
   return what ? `${what} · GP compare` : "GP compare";
 }
 
+/** What a visitor did with one comparison. Sent each time the tab is hidden (the last one counts)
+ * and when they compare something else; the server appends them to events.jsonl. */
+interface Usage {
+  visit: string;
+  start: number;
+  left: string;
+  right: string;
+  opened: "link" | "form" | "swap" | "back";
+  atChange: number;
+  changes: number;
+  seen: number[];
+  keys: number;
+  buttons: number;
+  toggled: string[];
+}
+
+function newUsage(visit: string, refs: Refs, opened: Usage["opened"]): Usage {
+  const atChange = Number(new URLSearchParams(window.location.search).get("change")) || 0;
+  return { visit, start: Date.now(), ...refs, opened, atChange, changes: 0, seen: [], keys: 0, buttons: 0, toggled: [] };
+}
+
+function sendUsage(usage: Usage) {
+  if (!usage.left && !usage.right) return;
+  const seconds = Math.round((Date.now() - usage.start) / 1000);
+  navigator.sendBeacon("/api/event", JSON.stringify({ ...usage, seconds }));
+}
+
 function writeRefs(refs: Refs) {
   const params = new URLSearchParams();
   if (refs.left) params.set("left", refs.left);
@@ -46,10 +73,13 @@ export function App() {
   const [showHighlights, setShowHighlights] = useState(true);
   const [showSource, setShowSource] = useState(true);
   const [current, setCurrent] = useState(-1);
+  const usage = useRef(newUsage(crypto.randomUUID(), refs, "link"));
 
   useEffect(() => {
     const onPop = () => {
       const next = readRefs();
+      sendUsage(usage.current);
+      usage.current = newUsage(usage.current.visit, next, "back");
       setPdfs({});
       setRefs(next);
       setDraft(next);
@@ -72,8 +102,10 @@ export function App() {
 
   const panes = { left: useRef<PdfPaneHandle>(null), right: useRef<PdfPaneHandle>(null) };
 
-  const compare = (next: Refs) => {
+  const compare = (next: Refs, opened: "form" | "swap") => {
+    sendUsage(usage.current);
     writeRefs(next);
+    usage.current = newUsage(usage.current.visit, next, opened);
     setPdfs({});
     setRefs(next);
     setCurrent(-1);
@@ -101,7 +133,10 @@ export function App() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: pane refs are stable
     [changes],
   );
-  const jump = (direction: 1 | -1) => goTo(Math.min(Math.max(current + direction, 0), changes.length - 1));
+  const jump = (direction: 1 | -1, by: "keys" | "buttons") => {
+    usage.current[by]++;
+    goTo(Math.min(Math.max(current + direction, 0), changes.length - 1));
+  };
 
   // ?change=N opens at that change once both documents are on screen.
   const linkedChange = useRef(Number(new URLSearchParams(window.location.search).get("change")) || 0);
@@ -115,6 +150,7 @@ export function App() {
   // Keep ?change= on the current change, so the address can be shared as is.
   useEffect(() => {
     if (current < 0) return;
+    if (!usage.current.seen.includes(current + 1)) usage.current.seen.push(current + 1);
     const url = new URL(window.location.href);
     url.searchParams.set("change", String(current + 1));
     window.history.replaceState(null, "", url);
@@ -123,8 +159,8 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "]" || e.key === "n") jump(1);
-      if (e.key === "[" || e.key === "p") jump(-1);
+      if (e.key === "]" || e.key === "n") jump(1, "keys");
+      if (e.key === "[" || e.key === "p") jump(-1, "keys");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -133,6 +169,21 @@ export function App() {
   useEffect(() => {
     document.title = pageTitle(refs);
   }, [refs]);
+
+  useEffect(() => {
+    usage.current.changes = changes.length;
+  }, [changes]);
+
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && sendUsage(usage.current);
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
+
+  const toggle = (name: string, set: (on: boolean) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    usage.current.toggled.push(`${name} ${e.target.checked ? "on" : "off"}`);
+    set(e.target.checked);
+  };
 
   const suggestions = useRefSuggestions();
 
@@ -147,7 +198,7 @@ export function App() {
           className="refs"
           onSubmit={(e) => {
             e.preventDefault();
-            compare(draft);
+            compare(draft, "form");
           }}
         >
           <RefInput label="Left" value={draft.left} onChange={(left) => setDraft({ ...draft, left })} />
@@ -157,7 +208,7 @@ export function App() {
             onClick={() => {
               const swapped = { left: draft.right, right: draft.left };
               setDraft(swapped);
-              compare(swapped);
+              compare(swapped, "swap");
             }}
           >
             ⇄
@@ -168,7 +219,7 @@ export function App() {
           </button>
         </form>
         <div className="nav">
-          <button type="button" onClick={() => jump(-1)} disabled={!changes.length} title="Previous change ( [ or p )">
+          <button type="button" onClick={() => jump(-1, "buttons")} disabled={!changes.length} title="Previous change ( [ or p )">
             ◀
           </button>
           <span className="counter">
@@ -180,19 +231,19 @@ export function App() {
                   : "Comparing…"
                 : ""}
           </span>
-          <button type="button" onClick={() => jump(1)} disabled={!changes.length} title="Next change ( ] or n )">
+          <button type="button" onClick={() => jump(1, "buttons")} disabled={!changes.length} title="Next change ( ] or n )">
             ▶
           </button>
         </div>
         <label title="Scroll both sides together. Hold Shift while scrolling to move one side alone.">
-          <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} /> Link scrolling
+          <input type="checkbox" checked={linked} onChange={toggle("link", setLinked)} /> Link scrolling
         </label>
         <label>
-          <input type="checkbox" checked={showHighlights} onChange={(e) => setShowHighlights(e.target.checked)} />{" "}
+          <input type="checkbox" checked={showHighlights} onChange={toggle("highlights", setShowHighlights)} />{" "}
           Highlights
         </label>
         <label>
-          <input type="checkbox" checked={showSource} onChange={(e) => setShowSource(e.target.checked)} /> Source
+          <input type="checkbox" checked={showSource} onChange={toggle("source", setShowSource)} /> Source
         </label>
         <nav className="links">
           <a href="https://github.com/daiagi/gp-compare/issues/new" target="_blank" rel="noreferrer">

@@ -7,6 +7,7 @@
   /api/version?ref=   resolve a ref (tag, branch, sha, pr/N, pr/N-base, owner:ref) to a commit and
                       start building it if no archive has it. Poll until state is "ready".
   /api/refs           tags and open pull requests, for the ref pickers.
+  POST /api/event     what a visitor did with a comparison; appended to <workspace>/events.jsonl.
   /                   the built web app (../dist), when present.
 
     python3 server/server.py          # http://localhost:8787 (HOST and PORT to change)
@@ -36,6 +37,7 @@ ARCHIVE = Path(os.environ.get("GP_WORKSPACE", HERE / "../workspace")).resolve()
 DIST = ARCHIVE / "dist"
 CACHE = DIST / ".upstream-cache"
 WEB = (HERE / "../dist").resolve()
+EVENTS = ARCHIVE / "events.jsonl"
 BUILD = HERE / "gp-build.sh"
 HEADERS = {"User-Agent": "gp-compare/1.0"}
 
@@ -193,6 +195,26 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path.startswith("/archive/"):
             return self.send_archive_file(url.path.removeprefix("/archive/"))
         return super().do_GET()
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/api/event":
+            return self.send_error(404)
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 4096:
+            return self.send_error(413)
+        try:
+            event = json.loads(self.rfile.read(length))
+        except ValueError:
+            return self.send_error(400)
+        if not isinstance(event, dict):
+            return self.send_error(400)
+        # Caddy puts the visitor's address first; without Caddy the client is the visitor.
+        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        agent = self.headers.get("User-Agent", "")
+        with open(EVENTS, "a") as f:
+            f.write(json.dumps({**event, "time": int(time.time()), "ip": ip, "agent": agent}) + "\n")
+        self.send_response(204)
+        self.end_headers()
 
     def send_archive_file(self, name):
         path = DIST / name
